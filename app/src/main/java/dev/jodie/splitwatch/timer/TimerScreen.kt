@@ -49,6 +49,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -62,6 +63,14 @@ import dev.jodie.splitwatch.ui.formatDelta
 import dev.jodie.splitwatch.ui.formatSplitTime
 
 private const val NO_TIME = "–"
+
+// The three numeric columns line up between the header and every split row, so their widths live
+// in one place. Each is sized to its longest realistic reading in the monospace body style —
+// "+12:05.3", "1:02:03" — since whatever they take is taken from the split name beside them.
+private val DELTA_WIDTH = 66.dp
+private val SEGMENT_WIDTH = 62.dp
+private val TOTAL_WIDTH = 72.dp
+private val COLUMN_GAP = 6.dp
 
 @Composable
 fun TimerScreen(
@@ -207,6 +216,8 @@ private fun RunningTimer(
                     },
                 ),
         ) {
+            SplitListHeader()
+            HorizontalDivider(color = MaterialTheme.colorScheme.outline)
             LazyColumn(
                 state = listState,
                 modifier = Modifier.weight(1f).fillMaxWidth(),
@@ -335,6 +346,33 @@ private fun BarButton(
     OutlinedButton(onClick = onClick, modifier = modifier, enabled = enabled) { Text(label) }
 }
 
+/** Names the two time columns, which are otherwise hard to tell apart at a glance. */
+@Composable
+private fun SplitListHeader() {
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+        horizontalArrangement = Arrangement.spacedBy(COLUMN_GAP),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Spacer(Modifier.weight(1f))
+        ColumnLabel("+/−", DELTA_WIDTH)
+        ColumnLabel("Segment", SEGMENT_WIDTH)
+        ColumnLabel("Time", TOTAL_WIDTH)
+    }
+}
+
+@Composable
+private fun ColumnLabel(text: String, width: Dp) {
+    Text(
+        text = text,
+        style = MaterialTheme.typography.labelSmall,
+        color = SplitColors.Muted,
+        textAlign = TextAlign.End,
+        maxLines = 1,
+        modifier = Modifier.width(width),
+    )
+}
+
 @Composable
 private fun SplitRowView(row: SplitRow) {
     Row(
@@ -344,6 +382,7 @@ private fun SplitRowView(row: SplitRow) {
                 if (row.isCurrent) MaterialTheme.colorScheme.surfaceVariant else Color.Transparent,
             )
             .padding(horizontal = 16.dp, vertical = 10.dp),
+        horizontalArrangement = Arrangement.spacedBy(COLUMN_GAP),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
@@ -358,36 +397,53 @@ private fun SplitRowView(row: SplitRow) {
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f),
         )
-        Text(
+        TimeCell(
             text = row.deltaMs?.let(::formatDelta).orEmpty(),
-            fontFamily = FontFamily.Monospace,
-            style = MaterialTheme.typography.bodyMedium,
+            width = DELTA_WIDTH,
             color = row.comparison?.color() ?: SplitColors.Muted,
-            textAlign = TextAlign.End,
-            maxLines = 1,
-            modifier = Modifier.width(76.dp),
         )
-        Spacer(Modifier.width(10.dp))
-        Text(
+        // How long this split took, kept a shade quieter than the total it feeds into.
+        TimeCell(
+            text = row.segmentLabel,
+            width = SEGMENT_WIDTH,
+            color = if (row.isDone) {
+                MaterialTheme.colorScheme.onSurfaceVariant
+            } else {
+                SplitColors.Muted
+            },
+        )
+        TimeCell(
             text = row.timeLabel,
-            fontFamily = FontFamily.Monospace,
-            style = MaterialTheme.typography.bodyMedium,
+            width = TOTAL_WIDTH,
             color = if (row.isDone) {
                 MaterialTheme.colorScheme.onSurface
             } else {
                 SplitColors.Muted
             },
-            textAlign = TextAlign.End,
-            maxLines = 1,
-            modifier = Modifier.width(84.dp),
         )
     }
+}
+
+@Composable
+private fun TimeCell(text: String, width: Dp, color: Color) {
+    Text(
+        text = text,
+        fontFamily = FontFamily.Monospace,
+        style = MaterialTheme.typography.bodyMedium,
+        color = color,
+        textAlign = TextAlign.End,
+        maxLines = 1,
+        modifier = Modifier.width(width),
+    )
 }
 
 /** One rendered line of the split list, with every comparison already resolved. */
 private data class SplitRow(
     val name: String,
     val deltaMs: Long?,
+    /** How long this split alone took, or the time to beat on a split not yet run. */
+    val segmentLabel: String,
+    /** Elapsed time from the start of the route to the end of this split. */
     val timeLabel: String,
     val comparison: SplitComparison?,
     val isCurrent: Boolean,
@@ -409,13 +465,17 @@ private fun buildSplitRows(
         when (val outcome = outcomes.getOrNull(index)) {
             is SplitOutcome.Timed -> {
                 val delta = pbSplit?.let { outcome.cumulativeMs - it }
+                val segmentMs = durations.getOrNull(index)
                 SplitRow(
                     name = segment.name,
                     deltaMs = delta,
+                    // A skip upstream leaves this split covering two segments, so its own
+                    // duration is unknowable even though it was timed.
+                    segmentLabel = segmentMs?.let(::formatSplitTime) ?: NO_TIME,
                     timeLabel = formatSplitTime(outcome.cumulativeMs),
                     comparison = classifySplit(
                         deltaMs = delta,
-                        segmentMs = durations.getOrNull(index),
+                        segmentMs = segmentMs,
                         pbSegmentMs = route.pbSegmentAt(index),
                         goldMs = segment.goldMs,
                     ),
@@ -427,6 +487,7 @@ private fun buildSplitRows(
             SplitOutcome.Skipped -> SplitRow(
                 name = segment.name,
                 deltaMs = null,
+                segmentLabel = NO_TIME,
                 timeLabel = NO_TIME,
                 comparison = null,
                 isCurrent = false,
@@ -442,6 +503,9 @@ private fun buildSplitRows(
                 SplitRow(
                     name = segment.name,
                     deltaMs = liveLoss,
+                    // Both time columns preview the PB on a split not yet run: the pace to keep
+                    // for this segment, and the clock reading it should end on.
+                    segmentLabel = route.pbSegmentAt(index)?.let(::formatSplitTime) ?: NO_TIME,
                     timeLabel = pbSplit?.let(::formatSplitTime) ?: NO_TIME,
                     comparison = liveLoss?.let { SplitComparison.BehindLosing },
                     isCurrent = isCurrent,

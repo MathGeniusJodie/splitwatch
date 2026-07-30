@@ -12,6 +12,9 @@ personal best, LiveSplit style.
 - **LiveSplit-style comparison** — each split shows its delta against your PB, coloured by the
   four-way ahead/behind × gaining/losing scheme, with gold for a best-ever segment. The current
   split counts its loss up live once the clock passes your PB's time for it.
+- **Segment and total times side by side** — every split lists how long that segment alone took
+  next to the clock reading it ended on. Splits not yet run preview your PB for both, so the
+  segment column doubles as the pace to keep.
 - **Undo and skip** — undo reopens the last split; skip leaves one untimed so its time folds into
   the next. The final split ends the run and so cannot be skipped.
 - **Sum of Best** — the theoretical best run, shown once every segment has a gold.
