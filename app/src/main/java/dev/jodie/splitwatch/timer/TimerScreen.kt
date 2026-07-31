@@ -274,7 +274,7 @@ private fun ClockPanel(route: Route, state: TimerState, elapsedMs: Long, rows: L
             Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            SummaryStat("Personal best", route.personalBest?.totalMs?.let(::formatClock))
+            SummaryStat("Personal best", route.personalBestMs?.let(::formatClock))
             SummaryStat("Sum of best", route.sumOfBestMs?.let(::formatClock))
         }
     }

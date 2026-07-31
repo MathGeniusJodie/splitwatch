@@ -144,9 +144,9 @@ private fun RouteCard(route: Route, onOpen: () -> Unit, onEdit: () -> Unit) {
                     style = MaterialTheme.typography.labelMedium,
                     color = SplitColors.Muted,
                 )
-                route.personalBest?.let { best ->
+                route.personalBestMs?.let { best ->
                     Text(
-                        text = "PB ${formatClock(best.totalMs)}",
+                        text = "PB ${formatClock(best)}",
                         fontFamily = FontFamily.Monospace,
                         style = MaterialTheme.typography.bodyMedium,
                         color = SplitColors.PersonalBest,

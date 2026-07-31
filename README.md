@@ -28,8 +28,10 @@ personal best, LiveSplit style.
 - A brand-new route lights up **entirely gold** on its first completed run: a segment with no
   recorded gold is being run for the first time, so it is its own best. Deltas and colours only
   become meaningful from the second completed run.
-- Editing a route keeps golds and the PB when you **rename** a split, and drops them when you add
-  or remove one — the old times no longer describe the same run.
+- **Editing a route keeps your times.** Every time is recorded against the split it belongs to, so
+  renaming, reordering, adding and removing splits all leave the other splits' times alone. A
+  removed split's time is not lost either: the split that now measures across its ground takes it
+  on, the way a skipped split's time does, so the PB still adds up to a run that happened.
 - The screen is kept awake the whole time the timer screen is open. A run lives in memory only, so
   it does not survive the process being killed.
 
@@ -65,3 +67,10 @@ every split of a just-finished PB as dead even.
 Skipped splits are represented as a distinct `SplitOutcome`, so a skip cannot carry a time. A
 segment's duration is only well defined when both it and the split before it were timed; elsewhere
 it is `null` rather than a misleading number.
+
+Times are stored as the span each split measured, on the segment itself, rather than as clock
+readings in a run beside the segments. A duration means the same thing wherever its split ends up,
+so the route can be edited without any time needing to be recomputed or thrown away, and there is
+no second list left to fall out of step with the segments. The PB total is not stored at all: it is
+the spans added up, which is why removing the last split shortens it and adding a split at the
+finish leaves it unknown until something completes the new route.

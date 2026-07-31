@@ -49,6 +49,7 @@ import dev.jodie.splitwatch.data.Route
 import dev.jodie.splitwatch.data.RouteId
 import dev.jodie.splitwatch.data.RouteRepository
 import dev.jodie.splitwatch.data.Segment
+import dev.jodie.splitwatch.data.withoutSegment
 import dev.jodie.splitwatch.ui.SplitColors
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -121,11 +122,11 @@ fun RouteEditScreen(routeId: RouteId?, onDone: () -> Unit) {
                 color = SplitColors.Muted,
             )
 
-            viewModel.splitNames.forEachIndexed { index, splitName ->
+            viewModel.segments.forEachIndexed { index, segment ->
                 SplitNameRow(
-                    value = splitName,
+                    value = segment.name,
                     isFirst = index == 0,
-                    isLast = index == viewModel.splitNames.lastIndex,
+                    isLast = index == viewModel.segments.lastIndex,
                     onValueChange = { viewModel.setSplitName(index, it) },
                     onMoveUp = { viewModel.move(index, -1) },
                     onMoveDown = { viewModel.move(index, 1) },
@@ -212,7 +213,14 @@ class RouteEditViewModel(
 
     var name by mutableStateOf("")
 
-    var splitNames by mutableStateOf(listOf(""))
+    /**
+     * The splits being edited, times and all.
+     *
+     * The editor moves whole segments around rather than a parallel list of names, so a split's
+     * gold and personal-best time go wherever the split goes and cannot end up against the wrong
+     * one.
+     */
+    var segments by mutableStateOf(listOf(Segment(name = "")))
         private set
 
     private var existing: Route? = null
@@ -227,7 +235,7 @@ class RouteEditViewModel(
         private set
 
     val canSave: Boolean
-        get() = isLoaded && name.isNotBlank() && splitNames.any { it.isNotBlank() }
+        get() = isLoaded && name.isNotBlank() && segments.any { it.name.isNotBlank() }
 
     init {
         if (routeId != null) {
@@ -235,7 +243,7 @@ class RouteEditViewModel(
                 repository.route(routeId).first()?.let { route ->
                     existing = route
                     name = route.name
-                    splitNames = route.segments.map { it.name }
+                    segments = route.segments
                 }
                 isLoaded = true
             }
@@ -243,46 +251,45 @@ class RouteEditViewModel(
     }
 
     fun setSplitName(index: Int, value: String) {
-        splitNames = splitNames.toMutableList().also { it[index] = value }
+        segments = segments.toMutableList().also { it[index] = it[index].copy(name = value) }
     }
 
     fun addSplit() {
-        splitNames = splitNames + ""
+        segments = segments + Segment(name = "")
     }
 
     fun removeSplit(index: Int) {
-        val remaining = splitNames.toMutableList().also { it.removeAt(index) }
         // A route must always offer at least one field to type into.
-        splitNames = remaining.ifEmpty { listOf("") }
+        segments = segments.withoutSegment(index).ifEmpty { listOf(Segment(name = "")) }
     }
 
     fun move(index: Int, offset: Int) {
         val target = index + offset
-        if (target !in splitNames.indices) return
-        splitNames = splitNames.toMutableList().also { Collections.swap(it, index, target) }
+        if (target !in segments.indices) return
+        segments = segments.toMutableList().also { Collections.swap(it, index, target) }
     }
 
     /**
      * Writes the route back.
      *
-     * Gold segments and the personal best are kept only when the number of splits is unchanged:
-     * renaming a split is a correction and should not cost you your times, but inserting or
-     * removing one shifts every later split, so the old times no longer describe the same run.
+     * Every split keeps its gold and its personal-best time through a rename, a move, and the
+     * addition or removal of any other split, because those times travel with the split itself.
      */
     fun save(onDone: () -> Unit) {
-        val cleaned = splitNames.map { it.trim() }.filter { it.isNotEmpty() }
+        var cleaned = segments.map { it.copy(name = it.name.trim()) }
+        // An unnamed row is dropped rather than saved, and drops the same way the remove button
+        // does, so a blank line left in the form costs no time either.
+        for (index in cleaned.indices.reversed()) {
+            if (cleaned[index].name.isEmpty()) cleaned = cleaned.withoutSegment(index)
+        }
         if (name.isBlank() || cleaned.isEmpty()) return
         val previous = existing
-        val reusable = previous?.takeIf { it.segments.size == cleaned.size }
         val route = Route(
             id = previous?.id ?: RouteId.random(),
             name = name.trim(),
-            segments = cleaned.mapIndexed { index, splitName ->
-                Segment(name = splitName, goldMs = reusable?.segments?.get(index)?.goldMs)
-            },
+            segments = cleaned,
             attempts = previous?.attempts ?: 0,
             completed = previous?.completed ?: 0,
-            personalBest = reusable?.personalBest,
         )
         viewModelScope.launch {
             repository.upsert(route)

@@ -1,12 +1,46 @@
 package dev.jodie.splitwatch.timer
 
-import dev.jodie.splitwatch.data.CompletedRun
 import dev.jodie.splitwatch.data.Route
 import dev.jodie.splitwatch.data.RouteId
 import dev.jodie.splitwatch.data.Segment
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
+
+class SplitSpansTest {
+
+    @Test
+    fun `a span is measured from the previous split`() {
+        val outcomes = listOf(
+            SplitOutcome.Timed(10_000),
+            SplitOutcome.Timed(25_000),
+            SplitOutcome.Timed(30_000),
+        )
+        assertEquals(listOf<Long?>(10_000, 15_000, 5_000), outcomes.splitSpans())
+    }
+
+    @Test
+    fun `a skip measures nothing and the next split covers the gap`() {
+        val outcomes = listOf(
+            SplitOutcome.Timed(10_000),
+            SplitOutcome.Skipped,
+            SplitOutcome.Timed(30_000),
+            SplitOutcome.Timed(45_000),
+        )
+        assertEquals(listOf<Long?>(10_000, null, 20_000, 15_000), outcomes.splitSpans())
+    }
+
+    @Test
+    fun `spans account for every millisecond of the run`() {
+        val outcomes = listOf(
+            SplitOutcome.Timed(10_000),
+            SplitOutcome.Skipped,
+            SplitOutcome.Skipped,
+            SplitOutcome.Timed(45_000),
+        )
+        assertEquals(45_000L, outcomes.splitSpans().filterNotNull().sum())
+    }
+}
 
 class SegmentDurationsTest {
 
@@ -93,18 +127,48 @@ class RouteComparisonTest {
         id = RouteId("test"),
         name = "Test Route",
         segments = listOf(
-            Segment("Bridge", goldMs = 9_000),
-            Segment("Castle", goldMs = 14_000),
-            Segment("Boss", goldMs = 4_000),
+            Segment("Bridge", goldMs = 9_000, pbMs = 10_000),
+            Segment("Castle", goldMs = 14_000, pbMs = 15_000),
+            Segment("Boss", goldMs = 4_000, pbMs = 5_000),
         ),
-        personalBest = CompletedRun(splits = listOf(10_000, 25_000, 30_000), totalMs = 30_000),
+    )
+
+    /** The same run with the middle split skipped: the boss split measures from the bridge. */
+    private val skippedPb = route.copy(
+        segments = listOf(
+            route.segments[0],
+            route.segments[1].copy(pbMs = null),
+            route.segments[2].copy(pbMs = 20_000),
+        ),
     )
 
     @Test
-    fun `pb segment durations come from consecutive pb splits`() {
+    fun `pb segment durations are the times the splits measured`() {
         assertEquals(10_000L, route.pbSegmentAt(0))
         assertEquals(15_000L, route.pbSegmentAt(1))
         assertEquals(5_000L, route.pbSegmentAt(2))
+    }
+
+    @Test
+    fun `pb splits add the segment times up into clock readings`() {
+        assertEquals(10_000L, route.pbSplitAt(0))
+        assertEquals(25_000L, route.pbSplitAt(1))
+        assertEquals(30_000L, route.pbSplitAt(2))
+    }
+
+    @Test
+    fun `the personal best is the reading the final split ended on`() {
+        assertEquals(30_000L, route.personalBestMs)
+    }
+
+    @Test
+    fun `a split added at the finish leaves the personal best unknown`() {
+        val extended = route.copy(segments = route.segments + Segment("Credits"))
+        // No run has reached the new finish, so there is no time to claim as a best...
+        assertNull(extended.personalBestMs)
+        // ...but nothing that was run before it has been forgotten.
+        assertEquals(25_000L, extended.pbSplitAt(1))
+        assertEquals(5_000L, extended.pbSegmentAt(2))
     }
 
     @Test
@@ -124,17 +188,17 @@ class RouteComparisonTest {
 
     @Test
     fun `a pb segment next to a skipped split is unknowable`() {
-        val skippedPb = route.copy(
-            personalBest = CompletedRun(splits = listOf(10_000, null, 30_000), totalMs = 30_000),
-        )
         assertEquals(10_000L, skippedPb.pbSegmentAt(0))
         assertNull(skippedPb.pbSegmentAt(1))
         assertNull(skippedPb.pbSegmentAt(2))
     }
 
-    @Test(expected = IllegalArgumentException::class)
-    fun `a personal best that does not line up with the segments is rejected`() {
-        route.copy(personalBest = CompletedRun(splits = listOf(10_000), totalMs = 10_000))
+    @Test
+    fun `a skipped split has no clock reading but the run still totals up`() {
+        assertEquals(10_000L, skippedPb.pbSplitAt(0))
+        assertNull(skippedPb.pbSplitAt(1))
+        assertEquals(30_000L, skippedPb.pbSplitAt(2))
+        assertEquals(30_000L, skippedPb.personalBestMs)
     }
 
     @Test(expected = IllegalArgumentException::class)

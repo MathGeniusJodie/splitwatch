@@ -9,6 +9,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
 import java.io.InputStream
 import java.io.OutputStream
 
@@ -22,11 +23,16 @@ private object RouteLibrarySerializer : Serializer<RouteLibrary> {
 
     override suspend fun readFrom(input: InputStream): RouteLibrary =
         try {
-            json.decodeFromString(RouteLibrary.serializer(), input.readBytes().decodeToString())
+            val stored = json.parseToJsonElement(input.readBytes().decodeToString())
+            json.decodeFromJsonElement(
+                RouteLibrary.serializer(),
+                migrateLegacyPersonalBests(stored.jsonObject),
+            )
         } catch (e: SerializationException) {
             throw CorruptionException("Could not read the saved route library", e)
         } catch (e: IllegalArgumentException) {
-            // A `require` in Route rejected the stored data: treat it as corruption, not a crash.
+            // A `require` in Route, or a top-level value that is not an object at all, rejected
+            // the stored data: treat it as corruption, not a crash.
             throw CorruptionException("Saved route library is inconsistent", e)
         }
 

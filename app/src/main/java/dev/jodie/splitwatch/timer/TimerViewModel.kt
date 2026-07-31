@@ -7,7 +7,6 @@ import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.AP
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
-import dev.jodie.splitwatch.data.CompletedRun
 import dev.jodie.splitwatch.data.Route
 import dev.jodie.splitwatch.data.RouteId
 import dev.jodie.splitwatch.data.RouteRepository
@@ -128,34 +127,28 @@ class TimerViewModel(
     }
 
     private fun commit(progress: RunProgress, finalMs: Long?) {
+        val spans = progress.outcomes.splitSpans()
         val durations = progress.outcomes.segmentDurations()
         viewModelScope.launch {
             repository.update(routeId) { stored ->
+                val previousBest = stored.personalBestMs
+                val isPersonalBest =
+                    finalMs != null && (previousBest == null || finalMs < previousBest)
                 val segments = stored.segments.mapIndexed { index, segment ->
                     val duration = durations.getOrNull(index)
-                    if (duration != null && (segment.goldMs == null || duration < segment.goldMs)) {
-                        segment.copy(goldMs = duration)
-                    } else {
-                        segment
-                    }
+                    val beatsGold =
+                        duration != null && (segment.goldMs == null || duration < segment.goldMs)
+                    segment.copy(
+                        goldMs = if (beatsGold) duration else segment.goldMs,
+                        // A personal best replaces every split's time at once: they describe one
+                        // run, and a mix of times from two of them would describe nothing.
+                        pbMs = if (isPersonalBest) spans.getOrNull(index) else segment.pbMs,
+                    )
                 }
-                val previousBest = stored.personalBest
-                val personalBest =
-                    if (finalMs != null && (previousBest == null || finalMs < previousBest.totalMs)) {
-                        CompletedRun(
-                            splits = progress.outcomes.map {
-                                (it as? SplitOutcome.Timed)?.cumulativeMs
-                            },
-                            totalMs = finalMs,
-                        )
-                    } else {
-                        previousBest
-                    }
                 stored.copy(
                     segments = segments,
                     attempts = stored.attempts + 1,
                     completed = stored.completed + if (finalMs != null) 1 else 0,
-                    personalBest = personalBest,
                 )
             }
         }

@@ -121,25 +121,37 @@ fun TimerState.resume(now: Long): TimerState =
     }
 
 /**
+ * What each split measured: the time from the previous timed split to this one, and null for a
+ * split that was skipped and so measured nothing.
+ *
+ * These are the times worth keeping. Every one of them is a duration in its own right, so none
+ * depends on where the split sits in the route, and the non-null ones always add back up to the
+ * run's total — a skipped split's time is inside the span of the split that follows it.
+ */
+fun List<SplitOutcome>.splitSpans(): List<Long?> {
+    var previousCumulative = 0L
+    return map { outcome ->
+        when (outcome) {
+            is SplitOutcome.Timed -> {
+                val span = outcome.cumulativeMs - previousCumulative
+                previousCumulative = outcome.cumulativeMs
+                span
+            }
+
+            SplitOutcome.Skipped -> null
+        }
+    }
+}
+
+/**
  * How long each split took, or null where a skipped neighbour makes the duration unknowable.
  *
  * A skipped split has no time of its own, and the split after it measures from the last split that
  * *was* timed — so neither has a well-defined individual duration.
  */
 fun List<SplitOutcome>.segmentDurations(): List<Long?> {
-    var previousCumulative: Long? = 0L
-    return map { outcome ->
-        when (outcome) {
-            is SplitOutcome.Timed -> {
-                val duration = previousCumulative?.let { outcome.cumulativeMs - it }
-                previousCumulative = outcome.cumulativeMs
-                duration
-            }
-
-            SplitOutcome.Skipped -> {
-                previousCumulative = null
-                null
-            }
-        }
+    val spans = splitSpans()
+    return spans.mapIndexed { index, span ->
+        span.takeIf { index == 0 || spans[index - 1] != null }
     }
 }
